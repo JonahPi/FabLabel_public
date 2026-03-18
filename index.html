@@ -1,0 +1,533 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+  <title>FabLabel</title>
+  <link rel="manifest" href="manifest.json">
+  <meta name="theme-color" content="#0f0f1a">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --bg:        #0f0f1a;
+      --surface:   #1e1e30;
+      --border:    #2e2e48;
+      --primary:   #4ade80;
+      --primary-d: #22c55e;
+      --text:      #e2e8f0;
+      --muted:     #94a3b8;
+      --danger:    #f87171;
+      --inactive:  #2e2e48;
+      --radius:    12px;
+    }
+
+    html, body {
+      height: 100%;
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      font-size: 16px;
+      line-height: 1.5;
+    }
+
+    /* ── Layout ───────────────────────────────────────────────────────────── */
+    #app {
+      min-height: 100%;
+      display: flex;
+      flex-direction: column;
+      max-width: 480px;
+      margin: 0 auto;
+      padding: 0 16px 32px;
+    }
+
+    header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 20px 0 16px;
+    }
+
+    header h1 {
+      font-size: 1.5rem;
+      font-weight: 700;
+      letter-spacing: -0.5px;
+    }
+
+    header h1 span { color: var(--primary); }
+
+    /* ── MQTT status dot ──────────────────────────────────────────────────── */
+    #status-dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      background: var(--muted);
+      transition: background 0.3s;
+      flex-shrink: 0;
+    }
+    #status-dot.connected    { background: var(--primary); }
+    #status-dot.connecting   { background: #facc15; animation: pulse 1s infinite; }
+    #status-dot.error        { background: var(--danger); }
+
+    @keyframes pulse {
+      0%, 100% { opacity: 1; }
+      50%       { opacity: 0.3; }
+    }
+
+    /* ── Views ────────────────────────────────────────────────────────────── */
+    .view { display: none; flex-direction: column; flex: 1; }
+    .view.active { display: flex; }
+
+    /* ── Home screen ──────────────────────────────────────────────────────── */
+    #view-home .grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 12px;
+      margin-top: 8px;
+    }
+
+    .label-btn {
+      background: var(--surface);
+      border: 1.5px solid var(--border);
+      border-radius: var(--radius);
+      color: var(--text);
+      font-size: 1rem;
+      font-weight: 600;
+      padding: 28px 12px;
+      cursor: pointer;
+      text-align: center;
+      transition: border-color 0.15s, background 0.15s, transform 0.1s;
+      line-height: 1.3;
+    }
+
+    .label-btn .icon {
+      display: block;
+      font-size: 2rem;
+      margin-bottom: 8px;
+    }
+
+    .label-btn:not(:disabled):hover  { border-color: var(--primary); background: #1e2e28; }
+    .label-btn:not(:disabled):active { transform: scale(0.97); }
+
+    .label-btn:disabled {
+      color: var(--muted);
+      cursor: not-allowed;
+      opacity: 0.45;
+    }
+
+    .notice {
+      margin-top: 20px;
+      padding: 10px 14px;
+      border-radius: var(--radius);
+      background: var(--surface);
+      border: 1px solid var(--border);
+      font-size: 0.82rem;
+      color: var(--muted);
+      text-align: center;
+    }
+
+    /* ── Forms ────────────────────────────────────────────────────────────── */
+    .form-header {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      margin-bottom: 24px;
+    }
+
+    .back-btn {
+      background: none;
+      border: none;
+      color: var(--muted);
+      font-size: 1.5rem;
+      cursor: pointer;
+      padding: 4px;
+      line-height: 1;
+    }
+    .back-btn:hover { color: var(--text); }
+
+    .form-header h2 {
+      font-size: 1.25rem;
+      font-weight: 700;
+    }
+
+    .field {
+      margin-bottom: 16px;
+    }
+
+    label {
+      display: block;
+      font-size: 0.8rem;
+      font-weight: 600;
+      color: var(--muted);
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      margin-bottom: 6px;
+    }
+
+    input[type="text"],
+    input[type="date"],
+    input[type="number"],
+    textarea {
+      width: 100%;
+      background: var(--surface);
+      border: 1.5px solid var(--border);
+      border-radius: var(--radius);
+      color: var(--text);
+      font-size: 1rem;
+      padding: 12px 14px;
+      outline: none;
+      transition: border-color 0.15s;
+      -webkit-appearance: none;
+    }
+
+    input:focus, textarea:focus {
+      border-color: var(--primary);
+    }
+
+    input[type="date"] { color-scheme: dark; }
+
+    textarea {
+      resize: vertical;
+      min-height: 80px;
+    }
+
+    /* ── Copy selector ────────────────────────────────────────────────────── */
+    .copies-group {
+      display: flex;
+      gap: 8px;
+    }
+
+    .copies-group input[type="radio"] { display: none; }
+
+    .copies-group label {
+      flex: 1;
+      text-align: center;
+      padding: 12px 0;
+      background: var(--surface);
+      border: 1.5px solid var(--border);
+      border-radius: var(--radius);
+      cursor: pointer;
+      font-size: 1.1rem;
+      font-weight: 700;
+      text-transform: none;
+      letter-spacing: 0;
+      color: var(--text);
+      transition: border-color 0.15s, background 0.15s;
+      margin: 0;
+    }
+
+    .copies-group input[type="radio"]:checked + label {
+      border-color: var(--primary);
+      background: #1e2e28;
+      color: var(--primary);
+    }
+
+    /* ── Submit button ────────────────────────────────────────────────────── */
+    .submit-btn {
+      width: 100%;
+      background: var(--primary);
+      color: #0f0f1a;
+      border: none;
+      border-radius: var(--radius);
+      font-size: 1.05rem;
+      font-weight: 700;
+      padding: 15px;
+      cursor: pointer;
+      margin-top: 8px;
+      transition: background 0.15s, transform 0.1s;
+    }
+
+    .submit-btn:hover  { background: var(--primary-d); }
+    .submit-btn:active { transform: scale(0.98); }
+    .submit-btn:disabled { opacity: 0.5; cursor: not-allowed; transform: none; }
+
+    /* ── Error / no-key screen ────────────────────────────────────────────── */
+    #view-error {
+      justify-content: center;
+      align-items: center;
+      text-align: center;
+      gap: 12px;
+    }
+
+    #view-error .icon { font-size: 3rem; }
+
+    #view-error p {
+      color: var(--muted);
+      font-size: 0.95rem;
+      max-width: 280px;
+    }
+
+    /* ── Toast ────────────────────────────────────────────────────────────── */
+    #toast {
+      position: fixed;
+      bottom: 32px;
+      left: 50%;
+      transform: translateX(-50%) translateY(80px);
+      background: var(--primary);
+      color: #0f0f1a;
+      font-weight: 700;
+      padding: 12px 24px;
+      border-radius: 99px;
+      font-size: 0.95rem;
+      transition: transform 0.3s ease;
+      pointer-events: none;
+      white-space: nowrap;
+    }
+    #toast.show { transform: translateX(-50%) translateY(0); }
+    #toast.error { background: var(--danger); color: #fff; }
+  </style>
+</head>
+<body>
+<div id="app">
+
+  <header>
+    <h1>Fab<span>Label</span></h1>
+    <div id="status-dot" title="MQTT Status"></div>
+  </header>
+
+  <!-- ── Home ─────────────────────────────────────────────────────────────── -->
+  <div id="view-home" class="view active">
+    <div class="grid">
+      <button class="label-btn" onclick="showForm('3DPrint')">
+        <span class="icon">🖨️</span>3D Print
+      </button>
+      <button class="label-btn" onclick="showForm('Material')">
+        <span class="icon">📦</span>Material
+      </button>
+      <button class="label-btn" onclick="showForm('Generic')">
+        <span class="icon">🏷️</span>Beschriftung
+      </button>
+      <button class="label-btn" disabled>
+        <span class="icon">＋</span>Demnächst
+      </button>
+    </div>
+    <p class="notice">62&thinsp;mm Endlospapier erforderlich</p>
+  </div>
+
+  <!-- ── 3D Print form ─────────────────────────────────────────────────────── -->
+  <div id="view-3DPrint" class="view">
+    <div class="form-header">
+      <button class="back-btn" onclick="showHome()">‹</button>
+      <h2>🖨️ 3D Print</h2>
+    </div>
+    <form onsubmit="submitLabel('3DPrint', event)">
+      <div class="field">
+        <label for="3dp-fn">Vorname</label>
+        <input id="3dp-fn" type="text" placeholder="Max" required autocomplete="given-name">
+      </div>
+      <div class="field">
+        <label for="3dp-ln">Nachname</label>
+        <input id="3dp-ln" type="text" placeholder="Mustermann" required autocomplete="family-name">
+      </div>
+      <div class="field">
+        <label for="3dp-date">Abholtermin</label>
+        <input id="3dp-date" type="date" required>
+      </div>
+      <button class="submit-btn" type="submit" id="btn-3DPrint">Senden</button>
+    </form>
+  </div>
+
+  <!-- ── Material form ─────────────────────────────────────────────────────── -->
+  <div id="view-Material" class="view">
+    <div class="form-header">
+      <button class="back-btn" onclick="showHome()">‹</button>
+      <h2>📦 Material</h2>
+    </div>
+    <form onsubmit="submitLabel('Material', event)">
+      <div class="field">
+        <label for="mat-fn">Vorname</label>
+        <input id="mat-fn" type="text" placeholder="Max" required autocomplete="given-name">
+      </div>
+      <div class="field">
+        <label for="mat-ln">Nachname</label>
+        <input id="mat-ln" type="text" placeholder="Mustermann" required autocomplete="family-name">
+      </div>
+      <div class="field">
+        <label for="mat-pieces">Anzahl Teile</label>
+        <input id="mat-pieces" type="number" min="1" max="20" value="1" required>
+      </div>
+      <button class="submit-btn" type="submit" id="btn-Material">Senden</button>
+    </form>
+  </div>
+
+  <!-- ── Generic form ──────────────────────────────────────────────────────── -->
+  <div id="view-Generic" class="view">
+    <div class="form-header">
+      <button class="back-btn" onclick="showHome()">‹</button>
+      <h2>🏷️ Beschriftung</h2>
+    </div>
+    <form onsubmit="submitLabel('Generic', event)">
+      <div class="field">
+        <label for="gen-title">Titel</label>
+        <input id="gen-title" type="text" placeholder="Projektname" required>
+      </div>
+      <div class="field">
+        <label for="gen-desc">Beschreibung</label>
+        <textarea id="gen-desc" placeholder="Kurze Beschreibung…" required></textarea>
+      </div>
+      <div class="field">
+        <label>Anzahl Kopien</label>
+        <div class="copies-group">
+          <input type="radio" name="copies" id="c1" value="1" checked><label for="c1">1</label>
+          <input type="radio" name="copies" id="c2" value="2"><label for="c2">2</label>
+          <input type="radio" name="copies" id="c3" value="3"><label for="c3">3</label>
+          <input type="radio" name="copies" id="c4" value="4"><label for="c4">4</label>
+          <input type="radio" name="copies" id="c5" value="5"><label for="c5">5</label>
+        </div>
+      </div>
+      <button class="submit-btn" type="submit" id="btn-Generic">Senden</button>
+    </form>
+  </div>
+
+  <!-- ── No key error ───────────────────────────────────────────────────────── -->
+  <div id="view-error" class="view">
+    <div class="icon">⚠️</div>
+    <h2>Kein QR-Code</h2>
+    <p>Bitte den QR-Code am Gerät neu scannen.</p>
+  </div>
+
+</div><!-- #app -->
+
+<div id="toast"></div>
+
+<script src="https://cdn.jsdelivr.net/npm/mqtt@5.10.1/dist/mqtt.min.js"></script>
+<script>
+  // ── State ──────────────────────────────────────────────────────────────────
+  let mqttClient = null;
+  let key = '';
+
+  // ── Init ───────────────────────────────────────────────────────────────────
+  window.addEventListener('load', () => {
+    const params = new URLSearchParams(window.location.search);
+    key = params.get('key') || '';
+
+    if (!key) {
+      showView('error');
+      return;
+    }
+
+    // Set minimum date for 3DPrint to today
+    document.getElementById('3dp-date').min = new Date().toISOString().split('T')[0];
+
+    connectMqtt();
+  });
+
+  // ── MQTT ───────────────────────────────────────────────────────────────────
+  function connectMqtt() {
+    const clientId = 'FablabelsPWA-' + Math.random().toString(36).slice(2, 11);
+    setDot('connecting');
+
+    mqttClient = mqtt.connect('wss://broker.hivemq.com:8884/mqtt', {
+      clientId,
+      clean: true,
+      reconnectPeriod: 5000,
+    });
+
+    mqttClient.on('connect', () => setDot('connected'));
+    mqttClient.on('error',   () => setDot('error'));
+    mqttClient.on('offline', () => setDot('connecting'));
+    mqttClient.on('reconnect', () => setDot('connecting'));
+  }
+
+  function setDot(state) {
+    const dot = document.getElementById('status-dot');
+    dot.className = state;
+  }
+
+  // ── Navigation ─────────────────────────────────────────────────────────────
+  function showView(name) {
+    document.querySelectorAll('.view').forEach(v => v.classList.remove('active'));
+    document.getElementById('view-' + name).classList.add('active');
+  }
+
+  function showHome()        { showView('home'); }
+  function showForm(type)    { showView(type); }
+
+  // ── Label submission ───────────────────────────────────────────────────────
+  function submitLabel(type, event) {
+    event.preventDefault();
+
+    let d1, d2, d3;
+
+    if (type === '3DPrint') {
+      d1 = document.getElementById('3dp-fn').value.trim();
+      d2 = document.getElementById('3dp-ln').value.trim();
+      // Convert YYYY-MM-DD → DD.MM.YYYY
+      const raw = document.getElementById('3dp-date').value;
+      const [y, m, d] = raw.split('-');
+      d3 = `${d}.${m}.${y}`;
+
+    } else if (type === 'Material') {
+      d1 = document.getElementById('mat-fn').value.trim();
+      d2 = document.getElementById('mat-ln').value.trim();
+      d3 = String(parseInt(document.getElementById('mat-pieces').value, 10));
+
+    } else if (type === 'Generic') {
+      d1 = document.getElementById('gen-title').value.trim();
+      d2 = document.getElementById('gen-desc').value.trim();
+      d3 = document.querySelector('input[name="copies"]:checked').value;
+    }
+
+    // Slashes would break the message framing
+    if ([d1, d2, d3].some(v => v.includes('/'))) {
+      showToast('Eingabe darf kein "/" enthalten.', true);
+      return;
+    }
+
+    const message = `${key}/${type}/${d1}/${d2}/${d3}`;
+    const btn = document.getElementById('btn-' + type);
+    btn.disabled = true;
+
+    const publish = () => {
+      mqttClient.publish('fablab/labels', message, { qos: 1 }, (err) => {
+        btn.disabled = false;
+        if (err) {
+          showToast('Fehler beim Senden. Bitte erneut versuchen.', true);
+        } else {
+          showToast('Label gesendet ✓');
+          resetForm(type);
+          showHome();
+        }
+      });
+    };
+
+    if (mqttClient && mqttClient.connected) {
+      publish();
+    } else {
+      // Wait for connection, then publish once
+      showToast('Verbindung wird hergestellt…');
+      mqttClient.once('connect', () => { publish(); });
+    }
+  }
+
+  // ── Form reset ─────────────────────────────────────────────────────────────
+  function resetForm(type) {
+    if (type === '3DPrint') {
+      document.getElementById('3dp-fn').value   = '';
+      document.getElementById('3dp-ln').value   = '';
+      document.getElementById('3dp-date').value = '';
+    } else if (type === 'Material') {
+      document.getElementById('mat-fn').value     = '';
+      document.getElementById('mat-ln').value     = '';
+      document.getElementById('mat-pieces').value = '1';
+    } else if (type === 'Generic') {
+      document.getElementById('gen-title').value = '';
+      document.getElementById('gen-desc').value  = '';
+      document.getElementById('c1').checked = true;
+    }
+  }
+
+  // ── Toast ──────────────────────────────────────────────────────────────────
+  let toastTimer = null;
+  function showToast(msg, isError = false) {
+    const t = document.getElementById('toast');
+    t.textContent = msg;
+    t.className   = 'show' + (isError ? ' error' : '');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => { t.className = ''; }, 2500);
+  }
+</script>
+</body>
+</html>

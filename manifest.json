@@ -1,0 +1,11 @@
+{
+  "name": "FabLabel",
+  "short_name": "FabLabel",
+  "description": "Label printing for the Fablab",
+  "start_url": ".",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#0f0f1a",
+  "theme_color": "#0f0f1a",
+  "icons": []
+}
